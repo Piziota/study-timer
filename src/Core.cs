@@ -12,6 +12,54 @@ namespace StudyTimer
         public DateTime Start;
         public TimeSpan Length;
         public string Subject = "";
+
+        /// <summary>A session entered by hand, split at midnight like the clock does.</summary>
+        public static List<Session> EndingAt(DateTime end, TimeSpan length, string subject)
+        {
+            var parts = new List<Session>();
+            for (DateTime start = end - length; start < end; )
+            {
+                DateTime midnight = start.Date.AddDays(1);
+                DateTime stop = midnight < end ? midnight : end;
+                parts.Add(new Session { Start = start, Length = stop - start, Subject = subject });
+                start = stop;
+            }
+            return parts;
+        }
+    }
+
+    /// <summary>What was typed into "Add missed time".</summary>
+    public static class MissedTime
+    {
+        /// <summary>Returns what to correct, or null when end and length are good to use.</summary>
+        public static string Read(string hours, string minutes, DateTime? day, string finishedAt, DateTime now,
+            out DateTime end, out TimeSpan length)
+        {
+            end = now;
+            length = TimeSpan.Zero;
+
+            int h, m;
+            if (!ReadNumber(hours, out h) || !ReadNumber(minutes, out m)) return "Use whole numbers for hours and minutes.";
+            length = new TimeSpan(h, m, 0);
+            if (length == TimeSpan.Zero) return "Enter how long you studied.";
+            if (length.TotalHours > 24) return "Add at most 24 hours at a time.";
+
+            DateTime time;
+            if (day == null) return "Choose a day.";
+            if (!DateTime.TryParse(finishedAt, CultureInfo.CurrentCulture, DateTimeStyles.NoCurrentDateDefault, out time)
+                || time.Date != DateTime.MinValue)
+                return "Enter the finish time like " + now.ToString("t") + ".";
+            end = day.Value.Date + time.TimeOfDay;
+            if (end > now) return "That's in the future. Check the day and finish time.";
+            return null;
+        }
+
+        static bool ReadNumber(string text, out int number)
+        {
+            number = 0;
+            return text.Trim().Length == 0
+                || int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out number);
+        }
     }
 
     /// <summary>Adds up study time in small steps, so pauses are never counted.</summary>

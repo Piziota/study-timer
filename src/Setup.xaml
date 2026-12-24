@@ -1,0 +1,29 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Study Timer Setup" Width="420" SizeToContent="Height" ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        Background="{StaticResource Page}" Foreground="{StaticResource Ink}" FontFamily="Segoe UI" FontSize="14">
+  <StackPanel Margin="28,24,28,28">
+    <StackPanel Orientation="Horizontal">
+      <Image x:Name="Logo" Width="56" Height="56" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <Grid Margin="8,0,0,0" VerticalAlignment="Center">
+        <Path Style="{StaticResource HighlighterStroke}" Fill="{StaticResource Highlighter}" Height="20" Margin="0,14,0,0"
+              Width="{Binding ActualWidth, ElementName=Heading}"/>
+        <TextBlock x:Name="Heading" Text="Study Timer" FontFamily="{StaticResource Display}" FontSize="36" Padding="10,0"/>
+      </Grid>
+    </StackPanel>
+
+    <TextBlock Text="Add Study Timer to:" Margin="0,22,0,10"/>
+    <CheckBox x:Name="StartMenu" Content="Start menu" IsChecked="True" Foreground="{StaticResource Ink}"/>
+    <CheckBox x:Name="Desktop" Content="Desktop" IsChecked="True" Foreground="{StaticResource Ink}" Margin="0,12,0,0"/>
+    <CheckBox x:Name="Taskbar" IsChecked="True" Foreground="{StaticResource Ink}" Margin="0,12,0,0"
+              AutomationProperties.Name="Taskbar. Windows will ask you to confirm.">
+      <StackPanel>
+        <TextBlock Text="Taskbar"/>
+        <TextBlock Text="Windows will ask you to confirm." FontSize="12" Foreground="{StaticResource Muted}"/>
+      </StackPanel>
+    </CheckBox>
+
+    <Button x:Name="Install" Style="{StaticResource PrimaryButton}" Content="Install and open" IsDefault="True" Margin="0,26,0,0"/>
+  </StackPanel>
+</Window>

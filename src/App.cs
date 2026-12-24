@@ -2,30 +2,34 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using System.Runtime.Versioning;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using Windows.Foundation;
+using Windows.UI.Shell;
 
 [assembly: AssemblyTitle("Study Timer")]
-[assembly: AssemblyProduct("Study Timer")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace StudyTimer
 {
     static class Program
     {
+        const string PinRequest = "/pin"; // Passed by the installer when "Taskbar" was ticked.
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+
         [STAThread]
         static void Main(string[] args)
         {
-            string folder = Path.GetFullPath(args.Length > 0 ? args[0] : Path.Combine(
+            SetCurrentProcessExplicitAppUserModelID(Product.AppId);
+            string folder = Path.GetFullPath(args.FirstOrDefault(a => a != PinRequest) ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "StudyTimer"));
 
             bool first;
@@ -39,14 +43,17 @@ namespace StudyTimer
                 }
 
                 SessionStore store = null;
-                string problem = MainWindow.Try(() => store = new SessionStore(folder));
+                string problem = Ui.Try(() => store = new SessionStore(folder));
                 if (problem != null)
                 {
                     MessageBox.Show("Study Timer couldn't open your study history in " + folder + ".\n\n" + problem,
                         "Study Timer", MessageBoxButton.OK, MessageBoxImage.Error);
                     return;
                 }
-                new Application().Run(new MainWindow(store).Window);
+                Application app = Ui.StartApp();
+                var main = new MainWindow(store);
+                if (args.Contains(PinRequest)) main.AskToPin();
+                app.Run(main.Window);
             }
         }
     }
@@ -85,8 +92,7 @@ namespace StudyTimer
         public MainWindow(SessionStore store)
         {
             this.store = store;
-            using (Stream xaml = Assembly.GetExecutingAssembly().GetManifestResourceStream("MainWindow.xaml"))
-                Window = (Window)XamlReader.Load(xaml);
+            Window = Ui.Load<Window>("MainWindow.xaml");
 
             subject = Find<TextBox>("Subject");
             clockText = Find<TextBlock>("Clock");
@@ -104,6 +110,7 @@ namespace StudyTimer
 
             primary.Click += delegate { StartOrPause(); };
             finish.Click += delegate { FinishSession(); };
+            Find<Button>("AddMissed").Click += delegate { AddMissedTime(); };
             history.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(DeleteSession));
             Window.Closing += (sender, e) =>
             {
@@ -122,14 +129,6 @@ namespace StudyTimer
         T Find<T>(string name) where T : class
         {
             return (T)Window.FindName(name);
-        }
-
-        /// <summary>Runs a file operation. Returns what went wrong, or null if it worked.</summary>
-        public static string Try(Action action)
-        {
-            try { action(); return null; }
-            catch (IOException e) { return e.Message; }
-            catch (UnauthorizedAccessException e) { return e.Message; }
         }
 
         void StartOrPause()
@@ -152,14 +151,14 @@ namespace StudyTimer
             clock.Pause(DateTime.Now);
             ShowState();
 
-            string problem = Try(() => store.Add(clock.PartsFor(subject.Text.Trim())));
+            string problem = Ui.Try(() => store.Add(clock.PartsFor(subject.Text.Trim())));
             if (problem != null)
             {
                 ShowSaveProblem("Your session wasn't saved. It's still on the clock, so you can finish it again.", problem);
                 return false;
             }
 
-            Try(store.ClearRecovery);
+            Ui.Try(store.ClearRecovery);
             clock = new StudyClock();
             ShowState();
             ShowHistory();
@@ -177,10 +176,88 @@ namespace StudyTimer
                 "Delete session", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes) return;
 
-            string problem = Try(() => store.Remove(row.Session));
+            string problem = Ui.Try(() => store.Remove(row.Session));
             if (problem != null) ShowSaveProblem("The session wasn't deleted.", problem);
             ShowTotals();
             ShowHistory();
+        }
+
+        void AddMissedTime()
+        {
+            var dialog = Ui.Load<Window>("AddTime.xaml");
+            dialog.Owner = Window;
+            var hours = (TextBox)dialog.FindName("Hours");
+            var minutes = (TextBox)dialog.FindName("Minutes");
+            var day = (DatePicker)dialog.FindName("Day");
+            var finishedAt = (TextBox)dialog.FindName("FinishedAt");
+            var missedSubject = (TextBox)dialog.FindName("MissedSubject");
+
+            // With the timer already going, the missed time came before it. Otherwise it ended just now.
+            Session current = clock.Parts.FirstOrDefault();
+            DateTime end = current == null ? DateTime.Now : current.Start;
+            day.SelectedDate = end.Date;
+            finishedAt.Text = end.ToString("t");
+            missedSubject.Text = subject.Text;
+
+            ((Button)dialog.FindName("Add")).Click += delegate
+            {
+                TimeSpan length;
+                string mistake = MissedTime.Read(hours.Text, minutes.Text, day.SelectedDate, finishedAt.Text,
+                    DateTime.Now, out end, out length);
+                ((TextBlock)dialog.FindName("Problem")).Text = mistake ?? "";
+                if (mistake != null) return;
+
+                string problem = Ui.Try(() => store.Add(Session.EndingAt(end, length, missedSubject.Text.Trim())));
+                if (problem != null) ShowSaveProblem("The time wasn't added.", problem);
+                else dialog.Close();
+            };
+            dialog.ShowDialog();
+            ShowTotals();
+            ShowHistory();
+        }
+
+        /// <summary>
+        /// Asks Windows to pin the app, which Windows then confirms with you. Only the app itself may ask, and only while
+        /// it is in front. For a few seconds after installing, Windows refuses or fails, so it is asked again.
+        /// </summary>
+        public void AskToPin()
+        {
+            int tries = 0;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            Action failed = () =>
+            {
+                if (++tries < 15) timer.Start();
+                else ShowHowToPin();
+            };
+            timer.Tick += delegate
+            {
+                if (!Window.IsActive) return;
+                timer.Stop();
+                try { RequestPin(failed); }
+                catch (Exception) { failed(); } // Older versions of Windows fail here in several different ways.
+            };
+            timer.Start();
+        }
+
+        void RequestPin(Action failed)
+        {
+            TaskbarManager taskbar = TaskbarManager.GetDefault();
+            if (!taskbar.IsPinningAllowed)
+            {
+                failed();
+                return;
+            }
+            // Answering No is not a failure, so it isn't asked again.
+            taskbar.RequestPinCurrentAppAsync().Completed = (request, status) =>
+            {
+                if (status == AsyncStatus.Error) Window.Dispatcher.BeginInvoke(failed);
+            };
+        }
+
+        void ShowHowToPin()
+        {
+            MessageBox.Show(Window, "Windows didn't let Study Timer add itself to the taskbar.\n\n"
+                + "To add it yourself, right-click the Study Timer icon on the taskbar and choose Pin to taskbar.", "Study Timer");
         }
 
         void ShowSaveProblem(string outcome, string problem)
@@ -193,7 +270,7 @@ namespace StudyTimer
         // Only a safety net for crashes and power cuts, so a failure here shouldn't interrupt studying.
         void SaveRecovery()
         {
-            Try(() => store.SaveRecovery(clock.PartsFor(subject.Text.Trim())));
+            Ui.Try(() => store.SaveRecovery(clock.PartsFor(subject.Text.Trim())));
         }
 
         void Tick()

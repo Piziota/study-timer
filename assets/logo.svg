@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Study Timer">
+  <!-- A stopwatch whose ring fills up as you study. Its hands also make a tick.
+       tools/make-icon.ps1 turns this file into src/app.ico. -->
+  <rect width="256" height="256" rx="58" fill="#17233F"/>
+  <path d="M54.0,143.0 A74,74 0 0 1 128.0,69.0" fill="none" stroke="#46588A" stroke-width="26"/>
+  <path d="M128,66 L128,32" fill="none" stroke="#FFE04A" stroke-width="20"/>
+  <path d="M109,31 L147,31" fill="none" stroke="#FFE04A" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128.0,69.0 A74,74 0 1 1 56.2,125.1" fill="none" stroke="#FFE04A" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M102.0,126.1 L128,143 L155.7,107.5" fill="none" stroke="#FFFFFF" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
