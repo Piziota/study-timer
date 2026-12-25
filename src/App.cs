@@ -51,7 +51,7 @@ namespace StudyTimer
                     return;
                 }
                 Application app = Ui.StartApp();
-                var main = new MainWindow(store);
+                var main = new MainWindow(store, folder);
                 if (args.Contains(PinRequest)) main.AskToPin();
                 app.Run(main.Window);
             }
@@ -61,40 +61,47 @@ namespace StudyTimer
     sealed class HistoryRow
     {
         public Session Session { get; set; }
-        public string Subject { get; set; }
-        public string When { get; set; }
+        public string Heading { get; set; }
+        public string Detail { get; set; }
         public string Length { get; set; }
     }
 
     sealed class MainWindow
     {
         const int Days = 7;
-        const double TallestBar = 72;
+        const double TallestBar = 60;
 
         public readonly Window Window;
 
         readonly SessionStore store;
+        readonly DoNotDisturb doNotDisturb;
+        readonly string allowNotifications; // This file exists when "Do not disturb" is unticked.
         StudyClock clock = new StudyClock();
         int shownSeconds;
         DateTime shownDay;
 
-        readonly TextBox subject;
+        readonly TextBox subject, title;
         readonly TextBlock clockText, todayTotal, weekTotal, emptyHistory;
         readonly System.Windows.Shapes.Path highlight;
         readonly ScaleTransform highlightScale;
         readonly Button primary, finish;
+        readonly CheckBox quiet;
         readonly ListBox history;
         readonly Grid[] columns = new Grid[Days];
         readonly Border[] bars = new Border[Days];
         readonly TextBlock[] barLabels = new TextBlock[Days];
         readonly TextBlock[] dayNames = new TextBlock[Days];
 
-        public MainWindow(SessionStore store)
+        public MainWindow(SessionStore store, string folder)
         {
             this.store = store;
             Window = Ui.Load<Window>("MainWindow.xaml");
+            // Laptops with a small or enlarged screen have less room than the window would like.
+            Window.MinHeight = Math.Min(Window.MinHeight, SystemParameters.WorkArea.Height);
+            Window.Height = Math.Min(Window.Height, SystemParameters.WorkArea.Height);
 
             subject = Find<TextBox>("Subject");
+            title = Find<TextBox>("SessionTitle");
             clockText = Find<TextBlock>("Clock");
             todayTotal = Find<TextBlock>("TodayTotal");
             weekTotal = Find<TextBlock>("WeekTotal");
@@ -103,15 +110,24 @@ namespace StudyTimer
             highlightScale = Find<ScaleTransform>("HighlightScale");
             primary = Find<Button>("Primary");
             finish = Find<Button>("Finish");
+            quiet = Find<CheckBox>("Quiet");
             history = Find<ListBox>("History");
 
             Session latest = store.Sessions.OrderBy(s => s.Start).LastOrDefault();
             if (latest != null) subject.Text = latest.Subject;
 
+            doNotDisturb = new DoNotDisturb(folder);
+            allowNotifications = Path.Combine(folder, "allow-notifications");
+            quiet.IsChecked = !File.Exists(allowNotifications);
+            quiet.Visibility = doNotDisturb.Available ? Visibility.Visible : Visibility.Collapsed;
+            // Not Click, which screen readers don't trigger.
+            quiet.Checked += delegate { QuietChanged(); };
+            quiet.Unchecked += delegate { QuietChanged(); };
+
             primary.Click += delegate { StartOrPause(); };
             finish.Click += delegate { FinishSession(); };
             Find<Button>("AddMissed").Click += delegate { AddMissedTime(); };
-            history.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(DeleteSession));
+            history.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(RowButtonClicked));
             Window.Closing += (sender, e) =>
             {
                 if (clock.Active && !FinishSession()) e.Cancel = true;
@@ -129,6 +145,16 @@ namespace StudyTimer
         T Find<T>(string name) where T : class
         {
             return (T)Window.FindName(name);
+        }
+
+        void QuietChanged()
+        {
+            doNotDisturb.Set(clock.Running && quiet.IsChecked == true);
+            Ui.Try(() =>
+            {
+                if (quiet.IsChecked == true) File.Delete(allowNotifications);
+                else File.WriteAllText(allowNotifications, "");
+            });
         }
 
         void StartOrPause()
@@ -151,7 +177,7 @@ namespace StudyTimer
             clock.Pause(DateTime.Now);
             ShowState();
 
-            string problem = Ui.Try(() => store.Add(clock.PartsFor(subject.Text.Trim())));
+            string problem = Ui.Try(() => store.Add(clock.PartsFor(subject.Text.Trim(), title.Text.Trim())));
             if (problem != null)
             {
                 ShowSaveProblem("Your session wasn't saved. It's still on the clock, so you can finish it again.", problem);
@@ -160,19 +186,47 @@ namespace StudyTimer
 
             Ui.Try(store.ClearRecovery);
             clock = new StudyClock();
+            title.Text = ""; // The next session is probably the same subject, but not the same work.
             ShowState();
             ShowHistory();
             return true;
         }
 
-        void DeleteSession(object sender, RoutedEventArgs e)
+        void RowButtonClicked(object sender, RoutedEventArgs e)
         {
             var button = e.OriginalSource as Button;
             var row = button == null ? null : button.DataContext as HistoryRow;
             if (row == null) return;
+            if (button.Name == "EditRow") EditSession(row);
+            else DeleteSession(row);
+        }
 
+        void EditSession(HistoryRow row)
+        {
+            var dialog = Ui.Load<Window>("EditSession.xaml");
+            dialog.Owner = Window;
+            var newTitle = (TextBox)dialog.FindName("EditTitle");
+            var newSubject = (TextBox)dialog.FindName("EditSubject");
+            ((TextBlock)dialog.FindName("Which")).Text = DayName(row.Session.Start) + ", " + row.Session.Start.ToString("t")
+                + " \u00b7 " + row.Length;
+            newTitle.Text = row.Session.Title;
+            newSubject.Text = row.Session.Subject;
+            newTitle.SelectAll();
+
+            ((Button)dialog.FindName("Save")).Click += delegate
+            {
+                string problem = Ui.Try(() => store.Describe(row.Session, newSubject.Text.Trim(), newTitle.Text.Trim()));
+                if (problem != null) ShowSaveProblem("The change wasn't saved.", problem);
+                else dialog.Close();
+            };
+            dialog.ShowDialog();
+            ShowHistory();
+        }
+
+        void DeleteSession(HistoryRow row)
+        {
             var answer = MessageBox.Show(Window,
-                "Delete this session?\n\n" + row.Subject + ", " + row.Length + "\n" + row.When + "\n\nThis can't be undone.",
+                "Delete this session?\n\n" + row.Heading + ", " + row.Length + "\n" + row.Detail + "\n\nThis can't be undone.",
                 "Delete session", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes) return;
 
@@ -191,6 +245,7 @@ namespace StudyTimer
             var day = (DatePicker)dialog.FindName("Day");
             var finishedAt = (TextBox)dialog.FindName("FinishedAt");
             var missedSubject = (TextBox)dialog.FindName("MissedSubject");
+            var missedTitle = (TextBox)dialog.FindName("MissedTitle");
 
             // With the timer already going, the missed time came before it. Otherwise it ended just now.
             Session current = clock.Parts.FirstOrDefault();
@@ -207,7 +262,8 @@ namespace StudyTimer
                 ((TextBlock)dialog.FindName("Problem")).Text = mistake ?? "";
                 if (mistake != null) return;
 
-                string problem = Ui.Try(() => store.Add(Session.EndingAt(end, length, missedSubject.Text.Trim())));
+                string problem = Ui.Try(() => store.Add(
+                    Session.EndingAt(end, length, missedSubject.Text.Trim(), missedTitle.Text.Trim())));
                 if (problem != null) ShowSaveProblem("The time wasn't added.", problem);
                 else dialog.Close();
             };
@@ -270,7 +326,7 @@ namespace StudyTimer
         // Only a safety net for crashes and power cuts, so a failure here shouldn't interrupt studying.
         void SaveRecovery()
         {
-            Ui.Try(() => store.SaveRecovery(clock.PartsFor(subject.Text.Trim())));
+            Ui.Try(() => store.SaveRecovery(clock.PartsFor(subject.Text.Trim(), title.Text.Trim())));
         }
 
         void Tick()
@@ -289,6 +345,7 @@ namespace StudyTimer
             primary.Content = clock.Running ? "Pause" : clock.Active ? "Resume" : "Start";
             primary.IsDefault = !clock.Active; // Enter in the subject box starts, but never pauses by accident.
             finish.IsEnabled = clock.Active;
+            doNotDisturb.Set(clock.Running && quiet.IsChecked == true);
 
             highlight.Fill = (Brush)Window.FindResource(clock.Running ? "Highlighter" : "Line");
             double width = clock.Active ? 1 : 0;
@@ -337,12 +394,17 @@ namespace StudyTimer
 
         void ShowHistory()
         {
-            var rows = store.Sessions.OrderByDescending(s => s.Start).Select(s => new HistoryRow
+            var rows = store.Sessions.OrderByDescending(s => s.Start).Select(s =>
             {
-                Session = s,
-                Subject = s.Subject.Length > 0 ? s.Subject : "No subject",
-                When = DayName(s.Start) + ", " + s.Start.ToString("t"),
-                Length = Show.Length(s.Length)
+                string when = DayName(s.Start) + ", " + s.Start.ToString("t");
+                bool both = s.Title.Length > 0 && s.Subject.Length > 0;
+                return new HistoryRow
+                {
+                    Session = s,
+                    Heading = s.Title.Length > 0 ? s.Title : s.Subject.Length > 0 ? s.Subject : "No subject",
+                    Detail = both ? s.Subject + " \u00b7 " + when : when,
+                    Length = Show.Length(s.Length)
+                };
             }).ToList();
             history.ItemsSource = rows;
             emptyHistory.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

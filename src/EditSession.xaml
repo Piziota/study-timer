@@ -1,0 +1,28 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit session" Width="360" SizeToContent="Height" ResizeMode="NoResize" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner" UseLayoutRounding="True"
+        Background="{StaticResource Page}" Foreground="{StaticResource Ink}" FontFamily="Segoe UI" FontSize="14"
+        FocusManager.FocusedElement="{Binding ElementName=EditTitle}">
+  <StackPanel Margin="24,20,24,24">
+    <TextBlock x:Name="Which" Foreground="{StaticResource Muted}"/>
+
+    <TextBlock Text="What you worked on" Margin="0,16,0,0"/>
+    <TextBox x:Name="EditTitle" Style="{StaticResource Field}" Tag="Such as: Chapter 4 exercises" Margin="0,2,0,0" MaxLength="100"
+             AutomationProperties.Name="What you worked on"/>
+
+    <TextBlock Text="Subject" Margin="0,16,0,0"/>
+    <TextBox x:Name="EditSubject" Style="{StaticResource Field}" Tag="Optional" Margin="0,2,0,0" MaxLength="60"
+             AutomationProperties.Name="Subject"/>
+
+    <Grid Margin="0,24,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="3*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="2*"/>
+      </Grid.ColumnDefinitions>
+      <Button x:Name="Save" Style="{StaticResource PrimaryButton}" Content="Save" IsDefault="True"/>
+      <Button Grid.Column="2" Style="{StaticResource ActionButton}" Content="Cancel" IsCancel="True"/>
+    </Grid>
+  </StackPanel>
+</Window>

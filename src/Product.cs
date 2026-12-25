@@ -10,7 +10,7 @@ namespace StudyTimer
     static class Product
     {
         public const string Name = "Study Timer";
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
         // Windows matches the running app to its Start menu entry by this id. Taskbar pinning depends on it.
         public const string AppId = "Piziota.StudyTimer.Desktop";
     }

@@ -32,6 +32,9 @@
     <TextBlock Text="Subject" Margin="0,20,0,0"/>
     <TextBox x:Name="MissedSubject" Style="{StaticResource Field}" Tag="Optional" Margin="0,2,0,0" MaxLength="60" AutomationProperties.Name="Subject"/>
 
+    <TextBlock Text="What you worked on" Margin="0,16,0,0"/>
+    <TextBox x:Name="MissedTitle" Style="{StaticResource Field}" Tag="Optional" Margin="0,2,0,0" MaxLength="100" AutomationProperties.Name="What you worked on"/>
+
     <TextBlock x:Name="Problem" Foreground="{StaticResource Error}" TextWrapping="Wrap" Margin="0,14,0,0" MinHeight="19"
                AutomationProperties.LiveSetting="Assertive"/>
     <Grid Margin="0,10,0,0">

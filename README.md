@@ -19,6 +19,8 @@
 ## What it does
 
 - **Times your study.** Start, pause and finish a session, with a subject if you want one.
+- **Remembers what you did.** Give each session a title, such as "Chapter 4 exercises", while you study or afterwards.
+- **Keeps things quiet.** Windows' Do not disturb turns on while the timer runs, and off again when you pause or finish.
 - **Shows your progress.** See today's total, the last 7 days and every past session.
 - **Lets you catch up.** Forgot to start the timer? Add the time afterwards.
 - **Counts only study time.** Pauses and time the PC spends asleep are left out.

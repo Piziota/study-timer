@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace StudyTimer
 {
@@ -12,16 +13,17 @@ namespace StudyTimer
         public DateTime Start;
         public TimeSpan Length;
         public string Subject = "";
+        public string Title = ""; // What you were doing, such as "Chapter 4 exercises".
 
         /// <summary>A session entered by hand, split at midnight like the clock does.</summary>
-        public static List<Session> EndingAt(DateTime end, TimeSpan length, string subject)
+        public static List<Session> EndingAt(DateTime end, TimeSpan length, string subject, string title)
         {
             var parts = new List<Session>();
             for (DateTime start = end - length; start < end; )
             {
                 DateTime midnight = start.Date.AddDays(1);
                 DateTime stop = midnight < end ? midnight : end;
-                parts.Add(new Session { Start = start, Length = stop - start, Subject = subject });
+                parts.Add(new Session { Start = start, Length = stop - start, Subject = subject, Title = title });
                 start = stop;
             }
             return parts;
@@ -101,11 +103,11 @@ namespace StudyTimer
             parts[parts.Count - 1].Length += step;
         }
 
-        public List<Session> PartsFor(string subject)
+        public List<Session> PartsFor(string subject, string title)
         {
             return parts
                 .Where(p => p.Length.TotalSeconds >= 1)
-                .Select(p => new Session { Start = p.Start, Length = p.Length, Subject = subject })
+                .Select(p => new Session { Start = p.Start, Length = p.Length, Subject = subject, Title = title })
                 .ToList();
         }
     }
@@ -113,7 +115,10 @@ namespace StudyTimer
     /// <summary>Keeps sessions in sessions.csv, plus a recovery file for the session in progress.</summary>
     public sealed class SessionStore
     {
-        const string Header = "start,seconds,subject";
+        const string Header = "start,seconds,subject,title";
+        const string OldHeader = "start,seconds,subject"; // Up to version 1.1.0
+        // Subject and an optional title. Text with a comma or quote in it is in quotes, with its own quotes doubled.
+        static readonly Regex Texts = new Regex("^(?<subject>\"(?:[^\"]|\"\")*\"|(?!\")[^,]*)(?:,(?<title>\"(?:[^\"]|\"\")*\"|(?!\")[^,]*))?$");
 
         readonly string file;
         readonly string recovery;
@@ -138,11 +143,19 @@ namespace StudyTimer
             }
         }
 
-        // Add and Remove write the file first, so a failed save leaves the list in memory unchanged.
+        // Add, Describe and Remove write the file first, so a failed save leaves the list in memory unchanged.
         public void Add(IList<Session> added)
         {
             Write(file, unreadable, sessions.Concat(added));
             sessions.AddRange(added);
+        }
+
+        public void Describe(Session session, string subject, string title)
+        {
+            var changed = new Session { Start = session.Start, Length = session.Length, Subject = subject, Title = title };
+            Write(file, unreadable, sessions.Select(s => s == session ? changed : s));
+            session.Subject = subject;
+            session.Title = title;
         }
 
         public void Remove(Session session)
@@ -172,7 +185,7 @@ namespace StudyTimer
                 string line;
                 while ((line = reader.ReadLine()) != null)
                 {
-                    if (line.Trim().Length == 0 || line == Header) continue;
+                    if (line.Trim().Length == 0 || line == Header || line == OldHeader) continue;
                     Session session = Parse(line);
                     if (session != null) result.Add(session);
                     else unreadable.Add(line);
@@ -191,17 +204,32 @@ namespace StudyTimer
                 || !int.TryParse(cells[1], NumberStyles.None, CultureInfo.InvariantCulture, out seconds))
                 return null;
 
-            string subject = cells[2];
-            if (subject.Length >= 2 && subject[0] == '"' && subject[subject.Length - 1] == '"')
-                subject = subject.Substring(1, subject.Length - 2).Replace("\"\"", "\"");
-            return new Session { Start = start, Length = TimeSpan.FromSeconds(seconds), Subject = subject };
+            Match texts = Texts.Match(cells[2]);
+            return new Session
+            {
+                Start = start,
+                Length = TimeSpan.FromSeconds(seconds),
+                // Typed in by hand with stray commas or quotes? Keep all of it as the subject.
+                Subject = texts.Success ? Unquote(texts.Groups["subject"].Value) : cells[2],
+                Title = Unquote(texts.Groups["title"].Value)
+            };
+        }
+
+        static string Quote(string text)
+        {
+            return "\"" + text.Replace("\"", "\"\"") + "\"";
+        }
+
+        static string Unquote(string text)
+        {
+            return text.StartsWith("\"") ? text.Substring(1, text.Length - 2).Replace("\"\"", "\"") : text;
         }
 
         static void Write(string path, IEnumerable<string> extraLines, IEnumerable<Session> sessions)
         {
             var lines = new List<string> { Header };
-            lines.AddRange(sessions.Select(s => string.Format(CultureInfo.InvariantCulture, "{0:s},{1},\"{2}\"",
-                s.Start, (int)s.Length.TotalSeconds, s.Subject.Replace("\"", "\"\""))));
+            lines.AddRange(sessions.Select(s => string.Format(CultureInfo.InvariantCulture, "{0:s},{1},{2},{3}",
+                s.Start, (int)s.Length.TotalSeconds, Quote(s.Subject), Quote(s.Title))));
             lines.AddRange(extraLines);
 
             // Swap in a complete file, so a crash halfway through can't damage the history.
